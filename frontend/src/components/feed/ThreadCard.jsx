@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Mic, Hash, Repeat2, Pencil } from "lucide-react";
 import Avatar from "../Avatar";
 import SocialActions from "../SocialActions";
@@ -26,6 +26,7 @@ export default function ThreadCard({
   currentUser,
   className,
 }) {
+  const navigate = useNavigate();
   const authorName = thread.author_name || thread.username || `audiphile_${thread.user_id || 1}`;
   const authorHandle = authorName.toLowerCase().replace(/\s+/g, "_");
   const tagInfo = tag || (thread.tag_name ? { id: thread.tag_id, name: thread.tag_name, type: thread.tag_type } : null);
@@ -129,9 +130,11 @@ export default function ThreadCard({
                 <button
                   type="button"
                   onClick={(e) => {
+                    e.stopPropagation();
                     if (onSelectTag) {
-                      e.stopPropagation();
                       onSelectTag(tagInfo);
+                    } else if (tagInfo?.name) {
+                      navigate(`/c/${encodeURIComponent(tagInfo.name)}`);
                     }
                   }}
                   className="inline-flex items-center gap-1 font-mono text-2xs uppercase tracking-wider px-2 py-0.5 rounded-full border border-border bg-surface-sunken hover:border-accent hover:text-accent text-text-muted transition-colors cursor-pointer"

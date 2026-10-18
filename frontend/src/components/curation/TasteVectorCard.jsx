@@ -6,6 +6,7 @@
  * Used in ProfilePage and as a sidebar widget.
  */
 import { useEffect, useState } from "react";
+import { useOutletContext, Link } from "react-router-dom";
 import { Cpu, RefreshCw, Loader2, ChevronDown } from "lucide-react";
 import { getTasteVector } from "../../api/client";
 
@@ -40,6 +41,7 @@ function TagBar({ tag, score, maxScore, index }) {
 }
 
 export default function TasteVectorCard({ compact = false }) {
+  const { user, onOpenAuth } = useOutletContext?.() || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -85,13 +87,53 @@ export default function TasteVectorCard({ compact = false }) {
   }
 
   if (error) {
+    const isGuest = !user || !user.id || user.id === "guest";
+    const isUnlinked = error?.toLowerCase()?.includes("last.fm") || error?.includes("404");
+
     return (
-      <div className="rounded-md border border-border bg-surface p-4">
-        <div className="flex items-center gap-2 mb-2">
+      <div className="rounded-md border border-border bg-surface p-4 space-y-3">
+        <div className="flex items-center gap-2">
           <Cpu className="w-3.5 h-3.5 text-accent" />
-          <span className="font-mono text-[9px] uppercase tracking-widest text-accent">TASTE ID</span>
+          <span className="font-mono text-[9px] uppercase tracking-widest text-accent font-bold">TASTE ID</span>
         </div>
-        <p className="font-sans text-xs text-text-dim">{error}</p>
+        {isGuest ? (
+          <div className="space-y-2">
+            <p className="font-sans text-xs text-text-muted leading-relaxed">
+              Sign in to generate your multi-dimensional musical fingerprint and tag affinity vector.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="h-7 px-3 rounded bg-accent text-black font-heading font-bold text-xs hover:bg-accent-hover transition-colors cursor-pointer"
+            >
+              Sign In to View Taste ID
+            </button>
+          </div>
+        ) : isUnlinked ? (
+          <div className="space-y-2">
+            <p className="font-sans text-xs text-text-muted leading-relaxed">
+              Connect your Last.fm profile to calculate cosine similarities across your scrobbles.
+            </p>
+            <Link
+              to="/profile?tab=settings"
+              className="inline-flex items-center h-7 px-3 rounded bg-accent text-black font-heading font-bold text-xs hover:bg-accent-hover transition-colors"
+            >
+              Connect Last.fm
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="font-sans text-xs text-text-dim">{error}</p>
+            <button
+              type="button"
+              onClick={() => load(true)}
+              className="inline-flex items-center gap-1.5 font-mono text-2xs text-text hover:text-accent border border-border rounded px-2.5 py-1 hover:bg-surface-raised transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }

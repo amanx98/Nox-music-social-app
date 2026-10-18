@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import {
   Hash,
   Mic,
@@ -21,6 +21,7 @@ import TasteVectorCard from "../components/curation/TasteVectorCard";
 export default function DiscoverPage() {
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const { user, onOpenAuth } = useOutletContext?.() || {};
 
   const [tags, setTags] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -53,6 +54,12 @@ export default function DiscoverPage() {
     e.preventDefault();
     const trimmed = newTagName.trim().replace(/^#/, "").replace(/^c\//, "");
     if (!trimmed) return;
+
+    if (!user || !user.id || user.id === "guest") {
+      if (onOpenAuth) onOpenAuth();
+      else addToast("Please sign in to found a community.", "info");
+      return;
+    }
 
     setCreating(true);
     try {

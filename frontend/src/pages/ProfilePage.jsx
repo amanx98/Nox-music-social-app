@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useOutletContext, useSearchParams, Link, useParams } from "react-router-dom";
+import { useOutletContext, useSearchParams, Link, useParams, useNavigate } from "react-router-dom";
+import { useAudio } from "../context/AudioContext";
 import {
   User,
   LayoutGrid,
@@ -40,7 +41,6 @@ import TopArtists from "../TopArtists";
 import ThemeSelector from "../components/ThemeSelector";
 import Avatar from "../components/Avatar";
 import ThreadCard from "../components/feed/ThreadCard";
-import ThreadView from "../ThreadView";
 import {
   apiRequest,
   getUserThreads,
@@ -129,6 +129,8 @@ function LoadingSkeleton({ count = 3 }) {
 export default function ProfilePage({ user: propUser, initialTab = "posts", onLogout: _onLogout }) {
   const { addToast } = useToast();
   const outlet = useOutletContext?.() || {};
+  const navigate = useNavigate();
+  const { currentTrack, isPlaying, togglePlay } = useAudio();
   const user = propUser || outlet.user || {};
   const userId = user?.id ?? "guest";
   const username = user?.username || "Listener";
@@ -221,8 +223,11 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
     return localStorage.getItem(`nox_banner_mode_${userId}`) || "custom";
   });
   const [nowPlaying, setNowPlaying] = useState(null);
-  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
-  const previewAudioRef = useRef(null);
+  const isPlayingPreview = Boolean(
+    isPlaying &&
+    nowPlaying?.preview_url &&
+    currentTrack?.preview_url === nowPlaying.preview_url
+  );
 
   const fetchNowPlaying = useCallback(async () => {
     if (!displayUsername || displayUsername === "Listener" || displayUsername === "guest") return;
@@ -259,13 +264,14 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
   function togglePreview(e) {
     e?.stopPropagation();
     if (!nowPlaying?.preview_url) return;
-    if (isPlayingPreview) {
-      previewAudioRef.current?.pause();
-    } else {
-      document.querySelectorAll("audio").forEach((a) => a !== previewAudioRef.current && a.pause());
-      previewAudioRef.current?.play();
-    }
-    setIsPlayingPreview(!isPlayingPreview);
+    togglePlay({
+      id: `profile-${nowPlaying.name}-${nowPlaying.artist}`,
+      name: nowPlaying.name,
+      artist: nowPlaying.artist,
+      album: nowPlaying.album,
+      preview_url: nowPlaying.preview_url,
+      album_art: nowPlaying.album_art || nowPlaying.image || "",
+    });
   }
 
   useEffect(() => {
@@ -308,8 +314,6 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
 
   const [userBookmarks, setUserBookmarks] = useState([]);
   const [userBookmarksLoading, setUserBookmarksLoading] = useState(false);
-
-  const [selectedThread, setSelectedThread] = useState(null);
 
   // Sync spotlight mode across tabs
   useEffect(() => {
@@ -508,6 +512,11 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
   // Social action handlers
   async function handleToggleFollow() {
     if (!profileData?.id) return;
+    if (!user?.id || user.id === "guest") {
+      if (outlet.onOpenAuth) outlet.onOpenAuth();
+      else addToast("Please sign in to follow tastemakers", "info");
+      return;
+    }
     const willFollow = !profileData.is_following;
     setProfileData((prev) => ({
       ...prev,
@@ -535,6 +544,11 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
 
   async function handleSendFriendRequest() {
     if (!profileData?.id) return;
+    if (!user?.id || user.id === "guest") {
+      if (outlet.onOpenAuth) outlet.onOpenAuth();
+      else addToast("Please sign in to connect with friends", "info");
+      return;
+    }
     setProfileData((prev) => ({ ...prev, friendship_status: "pending_sent" }));
     try {
       const res = await sendFriendRequest(profileData.id);
@@ -845,19 +859,6 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
     }
   }
 
-  // If a thread is selected, render ThreadView full-width
-  if (selectedThread) {
-    return (
-      <div className="w-full max-w-[960px] mx-auto py-2">
-        <ThreadView
-          thread={selectedThread}
-          onBack={() => setSelectedThread(null)}
-          user={user}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6 max-w-[960px] mx-auto w-full">
       {/* Profile Banner */}
@@ -924,14 +925,6 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                           <Play className="w-4 h-4 text-white fill-white" />
                         )}
                       </button>
-                    )}
-                    {nowPlaying.preview_url && (
-                      <audio
-                        ref={previewAudioRef}
-                        src={nowPlaying.preview_url}
-                        onEnded={() => setIsPlayingPreview(false)}
-                        preload="none"
-                      />
                     )}
                   </div>
 
@@ -1483,7 +1476,7 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                 <ThreadCard
                   key={`${thread.id}-${thread.is_repost ? "repost" : "orig"}`}
                   thread={thread}
-                  onSelect={() => setSelectedThread(thread)}
+                  onSelect={() => navigate(`/threads/${thread.id}`)}
                 />
               ))
             )}
@@ -1511,13 +1504,7 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                   key={reply.id}
                   onClick={() => {
                     if (reply.thread_id) {
-                      setSelectedThread({
-                        id: reply.thread_id,
-                        title: reply.thread_title || "Discussion",
-                        body: "",
-                        user_id: 0,
-                        author_name: reply.thread_author,
-                      });
+                      navigate(`/threads/${reply.thread_id}`);
                     }
                   }}
                   className="p-4 hover:bg-surface-raised/60 transition-colors cursor-pointer space-y-2 text-left"
@@ -1893,7 +1880,7 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                 <ThreadCard
                   key={thread.id}
                   thread={thread}
-                  onSelect={() => setSelectedThread(thread)}
+                  onSelect={() => navigate(`/threads/${thread.id}`)}
                 />
               ))
             )}
@@ -1920,7 +1907,7 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                 <ThreadCard
                   key={thread.id}
                   thread={thread}
-                  onSelect={() => setSelectedThread(thread)}
+                  onSelect={() => navigate(`/threads/${thread.id}`)}
                 />
               ))
             )}
@@ -1947,7 +1934,7 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                 <ThreadCard
                   key={thread.id}
                   thread={thread}
-                  onSelect={() => setSelectedThread(thread)}
+                  onSelect={() => navigate(`/threads/${thread.id}`)}
                 />
               ))
             )}

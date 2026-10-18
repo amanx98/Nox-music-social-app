@@ -10,6 +10,7 @@
  *   - Collaborative: "people who like what you like also like these"
  */
 import { useState } from "react";
+import { useOutletContext, Link } from "react-router-dom";
 import { Cpu, GitBranch, Loader2, Zap, Radio, RefreshCw, Info } from "lucide-react";
 import { getEngineComparison } from "../../api/client";
 
@@ -70,6 +71,7 @@ function OverlapBar({ pct }) {
 }
 
 export default function EngineCompareView() {
+  const { user, onOpenAuth } = useOutletContext?.() || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -170,8 +172,45 @@ export default function EngineCompareView() {
           </div>
         </div>
       ) : error ? (
-        <div className="p-6 text-center">
-          <p className="font-sans text-xs text-red-400">{error}</p>
+        <div className="p-8 text-center space-y-3">
+          {(!user || !user.id || user.id === "guest") ? (
+            <div className="space-y-2">
+              <p className="font-sans text-xs text-text-muted max-w-sm mx-auto">
+                Sign in to compare content-based cosine similarity with collaborative filtering algorithms.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="h-8 px-4 rounded bg-accent text-black font-heading font-bold text-xs hover:bg-accent-hover transition-colors cursor-pointer"
+              >
+                Sign In to Run Lab
+              </button>
+            </div>
+          ) : (error.toLowerCase().includes("last.fm") || error.includes("404")) ? (
+            <div className="space-y-2">
+              <p className="font-sans text-xs text-text-muted max-w-sm mx-auto">
+                Connect your Last.fm account to retrieve candidate tracks and run the algorithm comparison.
+              </p>
+              <Link
+                to="/profile?tab=settings"
+                className="inline-flex items-center h-8 px-4 rounded bg-accent text-black font-heading font-bold text-xs hover:bg-accent-hover transition-colors"
+              >
+                Connect Last.fm
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="font-sans text-xs text-red-400">{error}</p>
+              <button
+                type="button"
+                onClick={runComparison}
+                className="inline-flex items-center gap-1.5 font-mono text-2xs text-text hover:text-accent border border-border rounded px-2.5 py-1 hover:bg-surface-raised transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry Comparison</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : data ? (
         <div className="p-5 space-y-5">

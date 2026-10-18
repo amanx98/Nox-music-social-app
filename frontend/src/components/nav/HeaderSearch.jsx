@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef, useTransition } from "react";
+import { useNavigate } from "react-router-dom";
 import { Search, X, Hash, ArrowRight, Loader2 } from "lucide-react";
 import { getThreads, getTags } from "../../api/client";
 
 export default function HeaderSearch({ onSelectThread, onSelectTag }) {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState({ threads: [], tags: [] });
@@ -189,7 +191,11 @@ export default function HeaderSearch({ onSelectThread, onSelectTag }) {
                             key={tag.id}
                             type="button"
                             onClick={() => {
-                              onSelectTag?.(tag);
+                              if (onSelectTag) {
+                                onSelectTag(tag);
+                              } else if (tag?.name) {
+                                navigate(`/c/${encodeURIComponent(tag.name)}`);
+                              }
                               handleClose();
                             }}
                             className="inline-flex items-center gap-1 font-mono text-2xs px-2 py-1 rounded bg-surface border border-border hover:border-accent hover:text-accent text-text transition-colors cursor-pointer"
@@ -213,7 +219,11 @@ export default function HeaderSearch({ onSelectThread, onSelectTag }) {
                           <div
                             key={thread.id}
                             onClick={() => {
-                              onSelectThread?.(thread);
+                              if (onSelectThread) {
+                                onSelectThread(thread);
+                              } else if (thread?.id) {
+                                navigate(`/threads/${thread.id}`);
+                              }
                               handleClose();
                             }}
                             className="p-2 rounded hover:bg-surface border border-transparent hover:border-border cursor-pointer transition-colors group flex items-start justify-between gap-2"

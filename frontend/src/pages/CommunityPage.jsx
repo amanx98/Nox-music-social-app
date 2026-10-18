@@ -16,7 +16,6 @@ import CommunityBannerWindow from "../components/community/CommunityBannerWindow
 import CommunityAboutCard from "../components/community/CommunityAboutCard";
 import CommunitySettingsModal from "../components/community/CommunitySettingsModal";
 import ThreadCard from "../components/feed/ThreadCard";
-import ThreadView from "../ThreadView";
 import ComposerModal from "../components/composer/ComposerModal";
 import EditPostModal from "../components/composer/EditPostModal";
 import { useToast } from "../components/Toast";
@@ -31,7 +30,6 @@ export default function CommunityPage({ user: propUser }) {
 
   const [tag, setTag] = useState(null);
   const [threads, setThreads] = useState([]);
-  const [selectedThread, setSelectedThread] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortMode, setSortMode] = useState("latest"); // "latest" | "top" | "tracks"
@@ -69,9 +67,6 @@ export default function CommunityPage({ user: propUser }) {
     setThreads((prev) =>
       prev.map((t) => (t.id === updatedThread.id ? { ...t, ...updatedThread } : t))
     );
-    if (selectedThread && selectedThread.id === updatedThread.id) {
-      setSelectedThread((prev) => ({ ...prev, ...updatedThread }));
-    }
   }
 
   function handleTagUpdated(updatedTag) {
@@ -102,27 +97,6 @@ export default function CommunityPage({ user: propUser }) {
     }
     return new Date(b.created_at) - new Date(a.created_at);
   });
-
-  // If viewing a single thread within community
-  if (selectedThread) {
-    return (
-      <div className="w-full max-w-[960px] mx-auto py-2 text-left">
-        <ThreadView
-          thread={selectedThread}
-          onBack={() => setSelectedThread(null)}
-          user={user}
-          onThreadUpdated={handleThreadUpdated}
-        />
-        <EditPostModal
-          isOpen={Boolean(editingThread)}
-          thread={editingThread}
-          user={user}
-          onClose={() => setEditingThread(null)}
-          onSuccess={handleThreadUpdated}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="w-full max-w-[1240px] mx-auto space-y-6 text-left">
@@ -268,7 +242,6 @@ export default function CommunityPage({ user: propUser }) {
                       onSelect={(t) => {
                         const target = t || thread;
                         if (target?.id) navigate(`/threads/${target.id}`);
-                        else setSelectedThread(target);
                       }}
                       onSelectTag={(selected) => {
                         if (selected?.name) navigate(`/c/${encodeURIComponent(selected.name)}`);

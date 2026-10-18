@@ -169,9 +169,24 @@ export default function SocialActions({
     }
   }
 
-  function handleShare(e) {
+  async function handleShare(e) {
     e.stopPropagation();
-    const shareUrl = window.location.origin + (window.location.pathname.includes("profile") ? "/" : window.location.pathname);
+    const shareUrl = type === "thread" && id
+      ? `${window.location.origin}/threads/${id}`
+      : window.location.href;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Nox Transmission",
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+      }
+    }
+
     navigator.clipboard?.writeText(shareUrl).then(
       () => addToast("Link copied to clipboard"),
       () => addToast("Link: " + shareUrl)

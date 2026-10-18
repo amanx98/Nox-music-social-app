@@ -23,7 +23,7 @@ BANNER_DIR = os.path.join(UPLOAD_DIR, "banners")
 os.makedirs(AVATAR_DIR, exist_ok=True)
 os.makedirs(BANNER_DIR, exist_ok=True)
 
-ALLOWED_IMG_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif", "svg"}
+ALLOWED_IMG_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif"}
 
 def _build_tag_read(
     tag: Tag,
@@ -242,7 +242,7 @@ async def upload_tag_banner(
     if file and file.filename:
         ext = file.filename.split(".")[-1].lower() if "." in file.filename else "jpg"
         if ext not in ALLOWED_IMG_EXTENSIONS:
-            raise HTTPException(status_code=400, detail="Unsupported image format. Allowed: JPG, PNG, WEBP, GIF, SVG.")
+            raise HTTPException(status_code=400, detail="Unsupported image format. Allowed: JPG, PNG, WEBP, GIF.")
 
         max_banner_size = 10 * 1024 * 1024  # 10MB
         filename = f"community_banner_t{tag.id}_{int(datetime.utcnow().timestamp())}_{uuid.uuid4().hex[:6]}.{ext}"
@@ -301,7 +301,7 @@ async def upload_tag_icon(
     if file and file.filename:
         ext = file.filename.split(".")[-1].lower() if "." in file.filename else "jpg"
         if ext not in ALLOWED_IMG_EXTENSIONS:
-            raise HTTPException(status_code=400, detail="Unsupported image format. Allowed: JPG, PNG, WEBP, GIF, SVG.")
+            raise HTTPException(status_code=400, detail="Unsupported image format. Allowed: JPG, PNG, WEBP, GIF.")
 
         max_icon_size = 5 * 1024 * 1024  # 5MB
         filename = f"community_icon_t{tag.id}_{int(datetime.utcnow().timestamp())}_{uuid.uuid4().hex[:6]}.{ext}"

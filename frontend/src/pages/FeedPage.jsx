@@ -7,7 +7,6 @@ import ThreadCard from "../components/feed/ThreadCard";
 import DiscoveryRail from "../components/feed/DiscoveryRail";
 import TopsterSpotlight from "../components/feed/TopsterSpotlight";
 import ForYouSection from "../components/feed/ForYouSection";
-import ThreadView from "../ThreadView";
 import ComposerModal from "../components/composer/ComposerModal";
 import EditPostModal from "../components/composer/EditPostModal";
 import CommunityBannerWindow from "../components/community/CommunityBannerWindow";
@@ -24,7 +23,6 @@ export default function FeedPage({ user: propUser }) {
 
   const [threads, setThreads] = useState([]);
   const [selectedTag, setSelectedTag] = useState(null);
-  const [selectedThread, setSelectedThread] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -91,30 +89,6 @@ export default function FeedPage({ user: propUser }) {
     setThreads((prev) =>
       prev.map((t) => (t.id === updatedThread.id ? { ...t, ...updatedThread } : t))
     );
-    if (selectedThread && selectedThread.id === updatedThread.id) {
-      setSelectedThread((prev) => ({ ...prev, ...updatedThread }));
-    }
-  }
-
-  // If a thread is selected, render ThreadView
-  if (selectedThread) {
-    return (
-      <div className="w-full max-w-[960px] mx-auto py-2">
-        <ThreadView
-          thread={selectedThread}
-          onBack={() => setSelectedThread(null)}
-          user={user}
-          onThreadUpdated={handleThreadUpdated}
-        />
-        <EditPostModal
-          isOpen={Boolean(editingThread)}
-          thread={editingThread}
-          user={user}
-          onClose={() => setEditingThread(null)}
-          onSuccess={handleThreadUpdated}
-        />
-      </div>
-    );
   }
 
   // Designate featured thread: first thread in list or default editorial feature
@@ -177,7 +151,6 @@ export default function FeedPage({ user: propUser }) {
               onSelectThread={(t) => {
                 const target = t || featuredThread;
                 if (target?.id) navigate(`/threads/${target.id}`);
-                else setSelectedThread(target);
               }}
               onSelectTag={handleSelectTag}
               onEdit={(t) => setEditingThread(t || featuredThread)}
@@ -292,7 +265,6 @@ export default function FeedPage({ user: propUser }) {
                     tag={selectedTag}
                     onSelect={() => {
                       if (t?.id) navigate(`/threads/${t.id}`);
-                      else setSelectedThread(t);
                     }}
                     onSelectTag={handleSelectTag}
                     onEdit={(threadToEdit) => setEditingThread(threadToEdit)}
