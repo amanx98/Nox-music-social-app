@@ -12,12 +12,15 @@ from app.models.lastfm_profile import LastfmProfile
 from app.models.playlist import Playlist
 from app.models.taste_profile import TasteProfile
 from app.models.user import User
+from app.models.track_drop import TrackDrop
 from app.services.taste_engine import (
     build_taste_vector,
     compare_engines,
     generate_playlist,
     get_nox_recommendations,
     _enrich_with_previews,
+    compute_taste_match,
+    generate_social_blend_playlist,
 )
 
 router = APIRouter(prefix="/curation", tags=["curation"])
@@ -35,12 +38,20 @@ def _get_lastfm_username(user_id: int, session: Session) -> str:
     profile = session.exec(
         select(LastfmProfile).where(LastfmProfile.user_id == user_id)
     ).first()
-    if not profile:
-        raise HTTPException(
-            status_code=404,
-            detail="Last.fm not connected. Go to your profile settings to link your Last.fm account.",
-        )
-    return profile.lastfm_username
+    if profile and profile.lastfm_username:
+        return profile.lastfm_username
+    
+    # Fallback to local username if user has an existing taste profile
+    user = session.exec(select(User).where(User.id == user_id)).first()
+    if user:
+        tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == user_id)).first()
+        if tp and tp.taste_vector and tp.taste_vector != "{}":
+            return user.username
+
+    raise HTTPException(
+        status_code=404,
+        detail="Last.fm not connected. Go to your profile settings to link your Last.fm account.",
+    )
 
 
 def _is_taste_profile_stale(profile: Optional[TasteProfile]) -> bool:
@@ -102,6 +113,22 @@ class GeneratePlaylistRequest(BaseModel):
     length: int = 25
 
 
+class BlendRequest(BaseModel):
+    target_username: str
+    name: Optional[str] = None
+    save: bool = False
+    length: int = 20
+
+
+class DropTrackRequest(BaseModel):
+    receiver_id: int
+    track_name: str
+    artist_name: str
+    album_art: Optional[str] = None
+    preview_url: Optional[str] = None
+    message: Optional[str] = None
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -154,18 +181,19 @@ async def get_recommendations(
     limit: int = Query(30, ge=5, le=50),
     refresh: bool = Query(False, description="Force recalculation"),
     mood: Optional[str] = Query(None, description="Optional mood filter"),
+    discovery_mode: str = Query("curated", description="Discovery mode: curated | deep_cuts | orbit"),
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """
     Return NOX's content-based recommendations.
-    Uses cached recommendations if available for sub-millisecond response.
+    Uses cached recommendations if available for sub-millisecond response when mode is curated.
     """
     lastfm_username = _get_lastfm_username(current_user.id, session)
     cached = _load_or_create_taste_profile(current_user.id, session)
 
-    # Return cached recommendations if fresh, not refreshing, and no specific mood filter
-    if cached and not refresh and not mood and getattr(cached, "cached_recommendations", None):
+    # Return cached recommendations if fresh, not refreshing, no specific mood filter, and default curated mode
+    if cached and not refresh and not mood and discovery_mode == "curated" and getattr(cached, "cached_recommendations", None):
         try:
             cached_recs = json.loads(cached.cached_recommendations)
             if isinstance(cached_recs, list) and len(cached_recs) > 0 and not _is_taste_profile_stale(cached):
@@ -188,6 +216,7 @@ async def get_recommendations(
                 return {
                     "engine": "nox_cosine_similarity",
                     "algorithm": "content-based (tag vector cosine similarity)",
+                    "discovery_mode": discovery_mode,
                     "count": len(cached_recs[:limit]),
                     "recommendations": cached_recs[:limit],
                     "taste_summary": {
@@ -213,6 +242,7 @@ async def get_recommendations(
         lastfm_username,
         limit=limit,
         mood=mood,
+        discovery_mode=discovery_mode,
         existing_taste_vector=existing_vector,
         existing_top_genres=existing_genres,
         existing_top_artists=existing_artists,
@@ -223,7 +253,7 @@ async def get_recommendations(
     top_genres = result.get("top_genres", [])
     top_artists = result.get("top_artists", [])
 
-    if not mood and recs:
+    if not mood and discovery_mode == "curated" and recs:
         _save_taste_profile(
             current_user.id,
             taste_vector,
@@ -237,6 +267,7 @@ async def get_recommendations(
     return {
         "engine": "nox_cosine_similarity",
         "algorithm": "content-based (tag vector cosine similarity)",
+        "discovery_mode": discovery_mode,
         "count": len(recs),
         "recommendations": recs,
         "taste_summary": {
@@ -390,3 +421,255 @@ def delete_playlist(
     session.delete(playlist)
     session.commit()
     return {"deleted": True, "playlist_id": playlist_id}
+
+
+# ---------------------------------------------------------------------------
+# Taste Match Matrix & Social Soulmates
+# ---------------------------------------------------------------------------
+
+@router.get("/match/{target_username}")
+async def get_taste_match_with_user(
+    target_username: str,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    Compare current user's taste vector against target_username.
+    """
+    target = session.exec(select(User).where(User.username == target_username)).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    target_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == target.id)).first()
+    target_vec = json.loads(target_tp.taste_vector or "{}") if target_tp else {}
+    target_artists = json.loads(target_tp.top_artists or "[]") if target_tp else []
+    target_seeds = json.loads(target_tp.seed_tracks or "[]") if target_tp else []
+
+    my_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == current_user.id)).first()
+    my_vec = json.loads(my_tp.taste_vector or "{}") if my_tp else {}
+    my_artists = json.loads(my_tp.top_artists or "[]") if my_tp else []
+
+    if not my_vec:
+        try:
+            my_lfm = _get_lastfm_username(current_user.id, session)
+            my_vec = await build_taste_vector(my_lfm)
+            my_tp = _save_taste_profile(current_user.id, my_vec, list(my_vec.keys())[:5], [], session)
+        except Exception:
+            pass
+
+    if not target_vec:
+        try:
+            target_lfm = _get_lastfm_username(target.id, session)
+            target_vec = await build_taste_vector(target_lfm)
+            target_tp = _save_taste_profile(target.id, target_vec, list(target_vec.keys())[:5], [], session)
+        except Exception:
+            pass
+
+    match_result = compute_taste_match(my_vec, target_vec, my_artists, target_artists)
+
+    return {
+        "target_user": {
+            "id": target.id,
+            "username": target.username,
+            "avatar_url": target.avatar_url,
+            "bio": target.bio,
+        },
+        **match_result,
+        "sample_tracks": target_seeds[:4],
+    }
+
+
+@router.get("/soulmates")
+async def get_taste_soulmates(
+    limit: int = Query(8, ge=2, le=20),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    Find tastemakers across Nox who share your sonic DNA.
+    """
+    my_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == current_user.id)).first()
+    my_vec = json.loads(my_tp.taste_vector or "{}") if my_tp else {}
+    my_artists = json.loads(my_tp.top_artists or "[]") if my_tp else []
+
+    if not my_vec:
+        try:
+            my_lfm = _get_lastfm_username(current_user.id, session)
+            my_vec = await build_taste_vector(my_lfm)
+            my_tp = _save_taste_profile(current_user.id, my_vec, list(my_vec.keys())[:5], [], session)
+        except Exception:
+            pass
+
+    other_tps = session.exec(
+        select(TasteProfile).where(TasteProfile.user_id != current_user.id)
+    ).all()
+
+    candidates = []
+    user_ids = [tp.user_id for tp in other_tps]
+    users_by_id = {u.id: u for u in session.exec(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+
+    for tp in other_tps:
+        u = users_by_id.get(tp.user_id)
+        if not u:
+            continue
+        u_vec = json.loads(tp.taste_vector or "{}")
+        u_artists = json.loads(tp.top_artists or "[]")
+        if not u_vec:
+            continue
+        match = compute_taste_match(my_vec, u_vec, my_artists, u_artists)
+        candidates.append({
+            "user_id": u.id,
+            "username": u.username,
+            "avatar_url": u.avatar_url,
+            "bio": u.bio,
+            "match_percentage": match["match_percentage"],
+            "shared_tags": match["shared_tags"][:3],
+            "shared_vibe": match["shared_vibe"],
+            "top_artists": u_artists[:3],
+        })
+
+    candidates.sort(key=lambda x: -x["match_percentage"])
+    return candidates[:limit]
+
+
+@router.post("/blend")
+async def blend_mixtape_endpoint(
+    body: BlendRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    Generate and optionally save a collaborative blend playlist between two users.
+    """
+    target = session.exec(select(User).where(User.username == body.target_username)).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Target user not found")
+
+    my_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == current_user.id)).first()
+    target_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == target.id)).first()
+
+    my_vec = json.loads(my_tp.taste_vector or "{}") if my_tp else {}
+    my_artists = json.loads(my_tp.top_artists or "[]") if my_tp else []
+    my_seeds = json.loads(my_tp.seed_tracks or "[]") if my_tp else []
+
+    target_vec = json.loads(target_tp.taste_vector or "{}") if target_tp else {}
+    target_artists = json.loads(target_tp.top_artists or "[]") if target_tp else []
+    target_seeds = json.loads(target_tp.seed_tracks or "[]") if target_tp else []
+
+    playlist_data = await generate_social_blend_playlist(
+        user_a_name=current_user.username,
+        user_b_name=target.username,
+        vec_a=my_vec,
+        vec_b=target_vec,
+        artists_a=my_artists,
+        artists_b=target_artists,
+        seeds_a=my_seeds,
+        seeds_b=target_seeds,
+        length=min(body.length, 30),
+    )
+
+    if body.save:
+        playlist = Playlist(
+            user_id=current_user.id,
+            name=body.name or playlist_data["name"],
+            description=playlist_data["description"],
+            source="nox_blend",
+            tracks=json.dumps(playlist_data["tracks"]),
+        )
+        session.add(playlist)
+        session.commit()
+        session.refresh(playlist)
+        playlist_data["saved_id"] = playlist.id
+
+    return playlist_data
+
+
+@router.post("/drop-track")
+def drop_track(
+    body: DropTrackRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Send a track recommendation with personal note to another user."""
+    receiver = session.exec(select(User).where(User.id == body.receiver_id)).first()
+    if not receiver:
+        raise HTTPException(status_code=404, detail="Recipient user not found")
+
+    drop = TrackDrop(
+        sender_id=current_user.id,
+        receiver_id=receiver.id,
+        track_name=body.track_name.strip(),
+        artist_name=body.artist_name.strip(),
+        album_art=body.album_art,
+        preview_url=body.preview_url,
+        message=body.message.strip() if body.message else None,
+        created_at=datetime.utcnow(),
+    )
+    session.add(drop)
+    session.commit()
+    session.refresh(drop)
+
+    return {
+        "id": drop.id,
+        "sender_username": current_user.username,
+        "receiver_username": receiver.username,
+        "track_name": drop.track_name,
+        "artist_name": drop.artist_name,
+        "album_art": drop.album_art,
+        "preview_url": drop.preview_url,
+        "message": drop.message,
+        "created_at": drop.created_at.isoformat(),
+    }
+
+
+@router.get("/drops/inbox")
+def get_track_drops_inbox(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Retrieve all track recommendations dropped to the current user."""
+    drops = session.exec(
+        select(TrackDrop)
+        .where(TrackDrop.receiver_id == current_user.id)
+        .order_by(TrackDrop.created_at.desc())
+        .limit(40)
+    ).all()
+
+    sender_ids = {d.sender_id for d in drops}
+    senders = {u.id: u for u in session.exec(select(User).where(User.id.in_(sender_ids))).all()} if sender_ids else {}
+
+    result = []
+    for d in drops:
+        s = senders.get(d.sender_id)
+        result.append({
+            "id": d.id,
+            "sender_id": d.sender_id,
+            "sender_username": s.username if s else "unknown",
+            "sender_avatar_url": s.avatar_url if s else None,
+            "track_name": d.track_name,
+            "artist_name": d.artist_name,
+            "album_art": d.album_art,
+            "preview_url": d.preview_url,
+            "message": d.message,
+            "created_at": d.created_at.isoformat(),
+            "read_at": d.read_at.isoformat() if d.read_at else None,
+            "is_read": d.read_at is not None,
+        })
+    return result
+
+
+@router.post("/drops/{drop_id}/mark-read")
+def mark_drop_read(
+    drop_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    drop = session.exec(
+        select(TrackDrop).where(TrackDrop.id == drop_id, TrackDrop.receiver_id == current_user.id)
+    ).first()
+    if not drop:
+        raise HTTPException(status_code=404, detail="Track drop not found")
+    drop.read_at = datetime.utcnow()
+    session.add(drop)
+    session.commit()
+    return {"status": "ok", "drop_id": drop_id}

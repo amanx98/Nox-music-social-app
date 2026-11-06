@@ -468,8 +468,61 @@ export async function getTasteVector(refresh = false) {
 }
 
 /** Get NOX's content-based recommendations (cosine similarity scored) */
-export async function getRecommendations(limit = 30) {
-  return apiRequest(`/curation/recommendations?limit=${limit}`, { timeout: 30000 });
+export async function getRecommendations(limit = 30, { mood = null, discoveryMode = "curated", refresh = false } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (mood) params.set("mood", mood);
+  if (discoveryMode) params.set("discovery_mode", discoveryMode);
+  if (refresh) params.set("refresh", "true");
+  return apiRequest(`/curation/recommendations?${params.toString()}`, { timeout: 35000 });
+}
+
+/** Get taste compatibility match against another user */
+export async function getTasteMatch(username) {
+  return apiRequest(`/curation/match/${encodeURIComponent(username)}`, { timeout: 20000 });
+}
+
+/** Get top taste soulmates platform-wide */
+export async function getTasteSoulmates(limit = 8) {
+  return apiRequest(`/curation/soulmates?limit=${limit}`, { timeout: 20000 });
+}
+
+/** Generate a collaborative blend mixtape between two users */
+export async function generateBlendMixtape(targetUsername, { name = null, save = false, length = 20 } = {}) {
+  return apiRequest("/curation/blend", {
+    method: "POST",
+    body: JSON.stringify({
+      target_username: targetUsername,
+      name,
+      save,
+      length,
+    }),
+    timeout: 35000,
+  });
+}
+
+/** Send a track recommendation to a user */
+export async function dropTrack({ receiverId, trackName, artistName, albumArt = null, previewUrl = null, message = null }) {
+  return apiRequest("/curation/drop-track", {
+    method: "POST",
+    body: JSON.stringify({
+      receiver_id: receiverId,
+      track_name: trackName,
+      artist_name: artistName,
+      album_art: albumArt,
+      preview_url: previewUrl,
+      message,
+    }),
+  });
+}
+
+/** Get track recommendations inbox */
+export async function getTrackDrops() {
+  return apiRequest("/curation/drops/inbox");
+}
+
+/** Mark track drop as listened/read */
+export async function markTrackDropRead(dropId) {
+  return apiRequest(`/curation/drops/${dropId}/mark-read`, { method: "POST" });
 }
 
 /**

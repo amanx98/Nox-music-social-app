@@ -9,19 +9,24 @@ from app.models.user import User
 from app.models.thread import Thread
 from app.models.post import Post
 from app.models.social import ThreadLike, ThreadRepost, Friendship
+from app.models.track_drop import TrackDrop
 from app.core.deps import get_current_user
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 class NotificationItem(BaseModel):
     id: str
-    type: str  # reply, like, repost, friend_request
+    type: str  # reply, like, repost, friend_request, track_drop
     title: str
     detail: str
     created_at: datetime
     link: Optional[str] = None
     sender_username: Optional[str] = None
     sender_avatar_url: Optional[str] = None
+    preview_url: Optional[str] = None
+    album_art: Optional[str] = None
+    track_name: Optional[str] = None
+    artist_name: Optional[str] = None
 
 @router.get("/", response_model=List[NotificationItem])
 def get_user_notifications(
@@ -159,6 +164,40 @@ def get_user_notifications(
                 link=f"/profile/{username}",
                 sender_username=username,
                 sender_avatar_url=sender.avatar_url if sender else None,
+            )
+        )
+
+    # 3. Track Drops (Direct music exchange)
+    drops = session.exec(
+        select(TrackDrop)
+        .where(TrackDrop.receiver_id == current_user.id)
+        .order_by(TrackDrop.created_at.desc())
+        .limit(10)
+    ).all()
+
+    drop_sender_ids = {d.sender_id for d in drops}
+    drop_senders = {
+        u.id: u for u in session.exec(select(User).where(User.id.in_(drop_sender_ids))).all()
+    } if drop_sender_ids else {}
+
+    for d in drops:
+        sender = drop_senders.get(d.sender_id)
+        s_name = sender.username if sender else f"user_{d.sender_id}"
+        note_str = f': "{d.message}"' if d.message else ""
+        notifications.append(
+            NotificationItem(
+                id=f"drop-{d.id}",
+                type="track_drop",
+                title="Track Dropped For You",
+                detail=f"@{s_name} dropped you '{d.track_name}' by {d.artist_name}{note_str}",
+                created_at=d.created_at,
+                link=f"/profile?tab=inbox",
+                sender_username=s_name,
+                sender_avatar_url=sender.avatar_url if sender else None,
+                preview_url=d.preview_url,
+                album_art=d.album_art,
+                track_name=d.track_name,
+                artist_name=d.artist_name,
             )
         )
 

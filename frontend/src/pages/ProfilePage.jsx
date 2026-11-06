@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useOutletContext, useSearchParams, Link, useParams, useNavigate } from "react-router-dom";
 import { useAudio } from "../context/AudioContext";
 import {
@@ -25,7 +25,6 @@ import {
   Trash2,
   Radio,
   Disc,
-  Volume2,
   Play,
   Pause,
   Music2,
@@ -34,6 +33,8 @@ import {
   UserX,
   Users,
   Send,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
 import QuiltGallery from "../QuiltGallery";
 import TopAlbums from "../TopAlbums";
@@ -41,6 +42,8 @@ import TopArtists from "../TopArtists";
 import ThemeSelector from "../components/ThemeSelector";
 import Avatar from "../components/Avatar";
 import ThreadCard from "../components/feed/ThreadCard";
+import TasteComparisonModal from "../components/curation/TasteComparisonModal";
+import TrackDropModal from "../components/curation/TrackDropModal";
 import {
   apiRequest,
   getUserThreads,
@@ -66,6 +69,9 @@ import {
   cancelFriendRequest,
   removeFriend,
   getFriendRequests,
+  getTasteMatch,
+  getTrackDrops,
+  markTrackDropRead,
 } from "../api/client";
 import { useToast } from "../components/Toast";
 import Button from "../components/ui/Button";
@@ -152,6 +158,38 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
   const [followingListLoading, setFollowingListLoading] = useState(false);
   const [friendRequests, setFriendRequests] = useState([]);
   const [friendRequestsLoading, setFriendRequestsLoading] = useState(false);
+
+  // Taste Match & Music Drops State
+  const [tasteMatchData, setTasteMatchData] = useState(null);
+  const [isTasteModalOpen, setIsTasteModalOpen] = useState(false);
+  const [isDropModalOpen, setIsDropModalOpen] = useState(false);
+  const [trackDrops, setTrackDrops] = useState([]);
+  const [trackDropsLoading, setTrackDropsLoading] = useState(false);
+
+  // Load taste match when visiting another user's profile
+  useEffect(() => {
+    if (!isSelf && displayUsername && user?.id && user.id !== "guest") {
+      getTasteMatch(displayUsername)
+        .then((data) => setTasteMatchData(data))
+        .catch(() => setTasteMatchData(null));
+    } else {
+      setTasteMatchData(null);
+    }
+  }, [isSelf, displayUsername, user?.id]);
+
+  // Load track drops inbox
+  const loadTrackDrops = useCallback(async () => {
+    if (!user?.id || user.id === "guest") return;
+    setTrackDropsLoading(true);
+    try {
+      const data = await getTrackDrops();
+      setTrackDrops(Array.isArray(data) ? data : []);
+    } catch {
+      // quiet fail
+    } finally {
+      setTrackDropsLoading(false);
+    }
+  }, [user?.id]);
 
   const incomingRequests = useMemo(() => {
     return friendRequests.filter((r) => r.receiver_id === user?.id);
@@ -646,7 +684,8 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
     else if (activeTab === "followers") loadFollowers();
     else if (activeTab === "following") loadFollowing();
     else if (activeTab === "requests") loadFriendRequests();
-  }, [activeTab, loadPosts, loadReplies, loadReposts, loadLikes, loadBookmarks, loadFriends, loadFollowers, loadFollowing, loadFriendRequests]);
+    else if (activeTab === "inbox") loadTrackDrops();
+  }, [activeTab, loadPosts, loadReplies, loadReposts, loadLikes, loadBookmarks, loadFriends, loadFollowers, loadFollowing, loadFriendRequests, loadTrackDrops]);
 
   // Initial load of counts for tab badges
   useEffect(() => {
@@ -1113,6 +1152,33 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
                     <span>Add Friend</span>
                   </Button>
                 )}
+
+                {/* Taste Match Matrix Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsTasteModalOpen(true)}
+                  className="px-3 py-1.5 rounded-md bg-accent/10 border border-accent/30 text-accent font-mono text-xs font-semibold flex items-center gap-1.5 hover:bg-accent/20 transition-all hover:scale-[1.02] cursor-pointer"
+                  title="Compare music taste and mutual sonic DNA"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-current text-accent animate-pulse" />
+                  <span>
+                    {tasteMatchData?.match_percentage !== undefined
+                      ? `${tasteMatchData.match_percentage}% Match`
+                      : "Taste Match"}
+                  </span>
+                </button>
+
+                {/* Drop Track Trigger */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsDropModalOpen(true)}
+                  className="flex items-center gap-1.5 text-xs font-mono"
+                  title="Send a track recommendation with personal note"
+                >
+                  <Send className="w-3.5 h-3.5 text-accent" />
+                  <span>Drop Track</span>
+                </Button>
               </>
             )}
           </div>
@@ -1327,6 +1393,27 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
             {incomingRequests.length > 0 && (
               <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-accent text-black animate-pulse">
                 {incomingRequests.length}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Tab: Track Drops (Inbox - Self only) */}
+        {isSelf && (
+          <button
+            className={cn(
+              "flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-heading font-semibold transition-all cursor-pointer shrink-0 relative",
+              activeTab === "inbox"
+                ? "bg-accent text-black font-bold shadow-1"
+                : "text-text-muted hover:text-text hover:bg-surface-raised"
+            )}
+            onClick={() => handleTabChange("inbox")}
+          >
+            <Music2 className="w-3.5 h-3.5" />
+            <span>Track Drops</span>
+            {trackDrops.filter((d) => !d.is_read).length > 0 && (
+              <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-accent text-black animate-pulse">
+                {trackDrops.filter((d) => !d.is_read).length}
               </span>
             )}
           </button>
@@ -1858,6 +1945,156 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* CONTENT FOR TAB: TRACK DROPS INBOX */}
+      {activeTab === "inbox" && isSelf && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-border">
+            <div>
+              <h3 className="font-heading font-bold text-sm text-text flex items-center gap-2">
+                <Music2 className="w-4 h-4 text-accent" />
+                <span>Track Drops Inbox</span>
+              </h3>
+              <p className="font-sans text-xs text-text-dim mt-0.5">
+                Song recommendations dropped directly to you by friends and soulmates.
+              </p>
+            </div>
+            <button
+              onClick={loadTrackDrops}
+              className="p-1 rounded-md text-text-dim hover:text-text hover:bg-surface-raised transition-colors cursor-pointer"
+              title="Refresh inbox"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${trackDropsLoading ? "animate-spin text-accent" : ""}`} />
+            </button>
+          </div>
+
+          {trackDropsLoading && trackDrops.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2">
+              <Loader2 className="w-5 h-5 animate-spin text-accent" />
+              <span className="font-mono text-xs text-text-dim">Loading dropped tracks...</span>
+            </div>
+          ) : trackDrops.length === 0 ? (
+            <EmptyState
+              icon={Music2}
+              title="Inbox is quiet"
+              description="No tracks dropped for you yet. Visit other profiles or the Discover page to compare tastes and start exchanging music!"
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {trackDrops.map((drop) => {
+                const isCurrent = currentTrack?.preview_url === drop.preview_url;
+                return (
+                  <div
+                    key={drop.id}
+                    className={`rounded-xl border p-4 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      !drop.is_read
+                        ? "bg-surface border-accent/40 shadow-sm"
+                        : "bg-surface-raised border-border"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {/* Album art or vinyl placeholder */}
+                      <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-surface-sunken border border-border shrink-0">
+                        {drop.album_art ? (
+                          <img
+                            src={resolveImageUrl(drop.album_art)}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-text-dim">
+                            <Disc className="w-6 h-6" />
+                          </div>
+                        )}
+                        {drop.preview_url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!drop.is_read) {
+                                markTrackDropRead(drop.id);
+                                drop.is_read = true;
+                              }
+                              if (isCurrent && isPlaying) togglePlay();
+                              else {
+                                playTrack({
+                                  name: drop.track_name,
+                                  artist: drop.artist_name,
+                                  preview_url: drop.preview_url,
+                                  image_url: drop.album_art,
+                                });
+                              }
+                            }}
+                            className="absolute inset-0 bg-black/50 opacity-90 sm:opacity-0 hover:opacity-100 flex items-center justify-center text-accent transition-opacity backdrop-blur-xs cursor-pointer"
+                          >
+                            {isCurrent && isPlaying ? (
+                              <Pause className="w-5 h-5 fill-current" />
+                            ) : (
+                              <Play className="w-5 h-5 fill-current ml-0.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-heading font-bold text-sm text-text truncate">
+                            {drop.track_name}
+                          </span>
+                          <span className="text-xs text-text-dim">by</span>
+                          <span className="text-xs font-semibold text-accent truncate">
+                            {drop.artist_name}
+                          </span>
+                          {!drop.is_read && (
+                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-accent text-surface uppercase">
+                              New
+                            </span>
+                          )}
+                        </div>
+
+                        {drop.message && (
+                          <p className="font-sans text-xs text-text-muted mt-1 italic bg-surface-sunken/50 p-2 rounded-md border border-border/50">
+                            &ldquo;{drop.message}&rdquo;
+                          </p>
+                        )}
+
+                        <div className="flex items-center gap-2 mt-2 text-[11px] text-text-dim">
+                          <Link
+                            to={`/profile/${drop.sender_username}`}
+                            className="flex items-center gap-1 font-mono text-text hover:text-accent font-medium"
+                          >
+                            <Avatar
+                              user={{ username: drop.sender_username, avatar_url: drop.sender_avatar_url }}
+                              size="xs"
+                            />
+                            <span>@{drop.sender_username}</span>
+                          </Link>
+                          <span>•</span>
+                          <span>{formatTimeAgo(drop.created_at)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setIsDropModalOpen(true);
+                        }}
+                        className="text-xs font-mono flex items-center gap-1"
+                      >
+                        <Send className="w-3 h-3 text-accent" />
+                        <span>Share Back</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -2559,6 +2796,28 @@ export default function ProfilePage({ user: propUser, initialTab = "posts", onLo
             )}
           </div>
         </div>
+      )}
+
+      {/* Taste Comparison Modal */}
+      {isTasteModalOpen && (
+        <TasteComparisonModal
+          isOpen={isTasteModalOpen}
+          onClose={() => setIsTasteModalOpen(false)}
+          targetUsername={displayUsername}
+          currentUser={user}
+        />
+      )}
+
+      {/* Track Drop Modal */}
+      {isDropModalOpen && (
+        <TrackDropModal
+          isOpen={isDropModalOpen}
+          onClose={() => setIsDropModalOpen(false)}
+          targetUser={profileData || { id: profileData?.id, username: displayUsername }}
+          onDropped={() => {
+            if (activeTab === "inbox") loadTrackDrops();
+          }}
+        />
       )}
     </div>
   );

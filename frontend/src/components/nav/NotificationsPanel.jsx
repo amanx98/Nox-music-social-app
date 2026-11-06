@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { Bell, Flame, MessageSquare, Sparkles, CheckCheck, Radio, Heart, Repeat, UserPlus, Loader2 } from "lucide-react";
+import { Bell, Flame, MessageSquare, CheckCheck, Radio, Repeat, UserPlus, Loader2, Music2, Play, Pause } from "lucide-react";
 import { getNotifications } from "../../api/client";
+import { useAudio } from "../../context/AudioContext";
 
 function formatTimeAgo(dateString) {
   if (!dateString) return "just now";
@@ -18,6 +19,8 @@ function formatTimeAgo(dateString) {
 
 function getIconForType(type) {
   switch (type) {
+    case "track_drop":
+      return Music2;
     case "reply":
       return MessageSquare;
     case "like":
@@ -32,6 +35,7 @@ function getIconForType(type) {
 }
 
 export default function NotificationsPanel() {
+  const { currentTrack, isPlaying, playTrack, togglePlay } = useAudio();
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -181,6 +185,34 @@ export default function NotificationsPanel() {
                         {item.detail}
                       </p>
                     </div>
+
+                    {item.type === "track_drop" && item.preview_url && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          const isCurrent = currentTrack?.preview_url === item.preview_url;
+                          if (isCurrent && isPlaying) togglePlay();
+                          else {
+                            playTrack({
+                              name: item.track_name || "Dropped Track",
+                              artist: item.artist_name || "",
+                              preview_url: item.preview_url,
+                              image_url: item.album_art,
+                            });
+                          }
+                        }}
+                        className="self-center p-1.5 rounded-full bg-accent text-surface shrink-0 hover:scale-105 transition-transform cursor-pointer"
+                        title="Listen to 30s preview"
+                      >
+                        {currentTrack?.preview_url === item.preview_url && isPlaying ? (
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 );
 

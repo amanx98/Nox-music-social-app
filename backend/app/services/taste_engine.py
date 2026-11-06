@@ -416,6 +416,7 @@ async def get_candidates(
     top_artists: list[str],
     mood: Optional[str] = None,
     limit: int = 30,
+    discovery_mode: str = "curated",
 ) -> tuple[list[dict], set[str]]:
     """
     Build a rich, diverse candidate pool from THREE sources:
@@ -423,23 +424,27 @@ async def get_candidates(
     2. ARTIST ORBIT (similar artist catalog cuts)
     3. MOOD SOURCING (if requested)
 
-    Scaled efficiently based on desired limit to ensure fast response times.
+    discovery_mode: "curated" (balanced), "deep_cuts" (deep crate digging), "orbit" (artist orbit focus)
     """
     is_compact = limit <= 10
-    genre_count = 3 if is_compact else 4
-    per_genre = 12 if is_compact else 16
-    orbit_artist_cap = 5 if is_compact else 8
+    genre_count = 3 if is_compact else (5 if discovery_mode == "deep_cuts" else 4)
+    per_genre = 12 if is_compact else (20 if discovery_mode == "deep_cuts" else 16)
+    orbit_artist_cap = 5 if is_compact else (10 if discovery_mode == "orbit" else 8)
     per_orbit = 4 if is_compact else 5
 
     genres = top_genres[:genre_count]
-    artists = top_artists[:2 if is_compact else 3]
+    artists = top_artists[:(4 if discovery_mode == "orbit" else (2 if is_compact else 3))]
 
     async with get_async_client() as client:
         tasks = []
 
         # Source 1: Tag tracks (randomized pages across top genres)
         for genre in genres:
-            tasks.append(_get_tag_top_tracks(genre, client, limit=per_genre))
+            if discovery_mode == "deep_cuts":
+                deep_page = random.choice([3, 4, 5, 6, 7])
+                tasks.append(_get_tag_top_tracks(genre, client, limit=per_genre, page=deep_page))
+            else:
+                tasks.append(_get_tag_top_tracks(genre, client, limit=per_genre))
 
         # Source 3: Mood-specific sourcing (if mood requested)
         if mood:
@@ -606,6 +611,7 @@ async def get_nox_recommendations(
     lastfm_username: str,
     limit: int = 30,
     mood: Optional[str] = None,
+    discovery_mode: str = "curated",
     existing_taste_vector: Optional[dict] = None,
     existing_top_genres: Optional[list[str]] = None,
     existing_top_artists: Optional[list[str]] = None,
@@ -613,6 +619,7 @@ async def get_nox_recommendations(
     """
     Full pipeline: build taste vector → multi-source candidates → multi-dim score → enrich.
     Supports using existing taste vector & top artists to bypass redundant Last.fm API hits.
+    discovery_mode: "curated" (balanced), "deep_cuts" (deep crate digging), "orbit" (artist orbit focus)
     """
     if existing_taste_vector:
         taste_vector = existing_taste_vector
@@ -649,6 +656,7 @@ async def get_nox_recommendations(
         top_artists=top_artists,
         mood=mood,
         limit=limit,
+        discovery_mode=discovery_mode,
     )
 
     if not candidates:
@@ -994,5 +1002,182 @@ async def generate_playlist(
         "track_count": len(tracks),
         "tracks": tracks,
         "taste_vector_preview": dict(list(taste_vector.items())[:10]) if taste_vector else {},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Social Taste Match Matrix & Blend Synthesizer
+# ---------------------------------------------------------------------------
+
+def compute_taste_match(
+    vec_a: dict,
+    vec_b: dict,
+    artists_a: Optional[list[str]] = None,
+    artists_b: Optional[list[str]] = None,
+) -> dict:
+    """
+    Computes deep multi-dimensional taste compatibility between two users.
+    Returns:
+    - score: float (0.0 to 1.0)
+    - match_percentage: int (0 to 100)
+    - shared_tags: list of top contributing tag matches
+    - shared_tag_details: detailed tag weights and contributions
+    - shared_artists: mutual artists loved by both users
+    - discover_from_them: high-affinity artists in B not yet present in A
+    - shared_vibe: evocative natural-language description of their common frequency
+    """
+    if not vec_a or not vec_b:
+        return {
+            "score": 0.0,
+            "match_percentage": 0,
+            "shared_tags": [],
+            "shared_tag_details": [],
+            "shared_artists": [],
+            "discover_from_them": (artists_b or [])[:4],
+            "shared_vibe": "Eclectic Uncharted Territory",
+        }
+
+    raw_score = cosine_similarity(vec_a, vec_b)
+
+    # Compute shared tags by dot-product contribution
+    tag_contributions = []
+    for tag, w_a in vec_a.items():
+        if tag in vec_b:
+            w_b = vec_b[tag]
+            tag_contributions.append({
+                "tag": tag,
+                "weight_a": w_a,
+                "weight_b": w_b,
+                "contribution": round(w_a * w_b, 2),
+            })
+    tag_contributions.sort(key=lambda x: -x["contribution"])
+    top_shared_tags = [t["tag"] for t in tag_contributions[:6]]
+
+    # Shared artists
+    artists_a_clean = [a.strip() for a in (artists_a or []) if a]
+    artists_b_clean = [b.strip() for b in (artists_b or []) if b]
+    artists_a_lower = {a.lower(): a for a in artists_a_clean}
+
+    shared_artists = []
+    for b in artists_b_clean:
+        if b.lower() in artists_a_lower and artists_a_lower[b.lower()] not in shared_artists:
+            shared_artists.append(artists_a_lower[b.lower()])
+
+    # Perceptually scaled match percentage with mutual artist synergy bonus
+    if raw_score <= 0.0:
+        match_pct = 0
+    else:
+        scaled = raw_score ** 0.6
+        artist_synergy = min(0.15, len(shared_artists) * 0.05)
+        match_pct = min(100, max(1, round((scaled + artist_synergy) * 100)))
+
+    # Discover from them (artists B has that A doesn't)
+    discover_from_them = [
+        b for b in artists_b_clean
+        if b.lower() not in artists_a_lower
+    ][:5]
+
+    # Shared vibe description
+    if top_shared_tags:
+        t1 = top_shared_tags[0].title()
+        t2 = top_shared_tags[1].title() if len(top_shared_tags) > 1 else ""
+        if t2:
+            shared_vibe = f"{t1} & {t2} Waves"
+        else:
+            shared_vibe = f"{t1} Frequency"
+    elif shared_artists:
+        shared_vibe = f"{shared_artists[0]} Orbit"
+    else:
+        shared_vibe = "Uncharted Explorations"
+
+    return {
+        "score": round(raw_score, 4),
+        "match_percentage": match_pct,
+        "shared_tags": top_shared_tags,
+        "shared_tag_details": tag_contributions[:8],
+        "shared_artists": shared_artists,
+        "discover_from_them": discover_from_them,
+        "shared_vibe": shared_vibe,
+    }
+
+
+async def generate_social_blend_playlist(
+    user_a_name: str,
+    user_b_name: str,
+    vec_a: dict,
+    vec_b: dict,
+    artists_a: list[str],
+    artists_b: list[str],
+    seeds_a: Optional[list[dict]] = None,
+    seeds_b: Optional[list[dict]] = None,
+    length: int = 20,
+) -> dict:
+    """
+    Synthesizes a cohesive blended mixtape between two users.
+    Blends:
+    - Shared top favorites (mutual artists)
+    - Bridge tracks from user A that match user B's vector
+    - Bridge tracks from user B that match user A's vector
+    - Deeper shared-tag discoveries
+    """
+    all_keys = set(vec_a.keys()) | set(vec_b.keys())
+    blended_vector = {}
+    for k in all_keys:
+        val = 0.5 * vec_a.get(k, 0.0) + 0.5 * vec_b.get(k, 0.0)
+        if k in vec_a and k in vec_b:
+            val *= 1.25
+        blended_vector[k] = val
+
+    top_blended_genres = [
+        tag for tag, _ in sorted(blended_vector.items(), key=lambda x: -x[1])
+        if tag not in MOOD_TAGS
+    ][:8]
+
+    # Interleave seed artists
+    interleaved_artists = []
+    max_len = max(len(artists_a or []), len(artists_b or []))
+    for i in range(max_len):
+        if artists_a and i < len(artists_a) and artists_a[i] not in interleaved_artists:
+            interleaved_artists.append(artists_a[i])
+        if artists_b and i < len(artists_b) and artists_b[i] not in interleaved_artists:
+            interleaved_artists.append(artists_b[i])
+
+    candidates, orbit = await get_candidates(
+        taste_vector=blended_vector,
+        top_genres=top_blended_genres,
+        top_artists=interleaved_artists[:8],
+        limit=length + 10,
+    )
+
+    known_seeds = (seeds_a or []) + (seeds_b or [])
+    for s in known_seeds:
+        if s.get("name") and s.get("artist"):
+            candidates.append({
+                "name": s["name"],
+                "artist": s["artist"],
+                "image_url": s.get("image_url") or s.get("album_art"),
+                "preview_url": s.get("preview_url"),
+                "source": "social_seed",
+            })
+
+    scored = await score_candidates(
+        taste_vector=blended_vector,
+        candidates=candidates,
+        orbit_artists=orbit,
+        limit=length,
+    )
+
+    playlist_name = f"{user_a_name} × {user_b_name} Blend"
+    vibe_match = compute_taste_match(vec_a, vec_b, artists_a, artists_b)
+    description = f"Social blend mixtape bridging @{user_a_name} & @{user_b_name} ({vibe_match['match_percentage']}% match: {vibe_match['shared_vibe']})"
+
+    return {
+        "name": playlist_name,
+        "description": description,
+        "match_percentage": vibe_match["match_percentage"],
+        "shared_vibe": vibe_match["shared_vibe"],
+        "shared_tags": vibe_match["shared_tags"],
+        "tracks": scored,
+        "created_at": datetime.utcnow().isoformat(),
     }
 

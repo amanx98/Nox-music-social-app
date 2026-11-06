@@ -17,6 +17,8 @@ import { useToast } from "../components/Toast";
 import EngineCompareView from "../components/curation/EngineCompareView";
 import PlaylistGeneratorModal from "../components/curation/PlaylistGeneratorModal";
 import TasteVectorCard from "../components/curation/TasteVectorCard";
+import TasteSoulmatesRail from "../components/curation/TasteSoulmatesRail";
+import SocialDiscoveryDeck from "../components/curation/SocialDiscoveryDeck";
 
 export default function DiscoverPage() {
   const navigate = useNavigate();
@@ -103,6 +105,9 @@ export default function DiscoverPage() {
           Explore artist enclaves, genre archives, and underground sound circles.
         </p>
       </section>
+
+      {/* Taste Soulmates Discovery Rail */}
+      <TasteSoulmatesRail currentUser={user} />
 
       {/* Search & Filter Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md bg-surface-raised border border-border">
@@ -311,6 +316,9 @@ export default function DiscoverPage() {
           </div>
         </form>
       </div>
+
+      {/* Social Realtime Discovery Deck */}
+      <SocialDiscoveryDeck currentUser={user} />
 
       {/* ——— ENGINE LAB ——— */}
       <section className="space-y-5 pt-2">

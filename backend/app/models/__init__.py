@@ -7,3 +7,4 @@ from app.models.lastfm_profile import LastfmProfile
 from app.models.social import ThreadLike, ThreadRepost, ThreadBookmark, UserFollow, Friendship
 from app.models.taste_profile import TasteProfile
 from app.models.playlist import Playlist
+from app.models.track_drop import TrackDrop

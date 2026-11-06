@@ -1,4 +1,5 @@
 import sys
+import json
 from datetime import datetime, timedelta
 from sqlmodel import Session, select
 from app.db.session import engine
@@ -8,6 +9,8 @@ from app.models.tag import Tag
 from app.models.thread import Thread
 from app.models.post import Post
 from app.models.social import ThreadLike, ThreadRepost, UserFollow, Friendship
+from app.models.taste_profile import TasteProfile
+from app.models.lastfm_profile import LastfmProfile
 
 MOCK_USERS_DATA = [
     {
@@ -86,10 +89,162 @@ MOCK_TAGS_DATA = [
     {"name": "Crate Digging", "type": "topic"},
 ]
 
+MOCK_TASTE_PROFILES = {
+    "shoegaze_queen": {
+        "top_artists": ["Slowdive", "My Bloody Valentine", "Cocteau Twins", "Ride", "Lush", "Chapterhouse", "Drop Nineteens", "Alvvays"],
+        "top_genres": ["shoegaze", "dreampop", "ethereal", "noise pop", "alternative rock"],
+        "taste_vector": {
+            "shoegaze": 98.0, "dreampop": 94.0, "ethereal": 85.0, "noise pop": 72.0,
+            "ambient": 60.0, "post-punk": 55.0, "indie pop": 50.0, "reverb": 48.0, "fuzz": 45.0, "4ad": 40.0
+        },
+        "seed_tracks": [
+            {"name": "When the Sun Hits", "artist": "Slowdive", "preview_url": "https://cdns-preview-d.dzcdn.net/stream/c-d9c9b14b13a7be177b960965bc2f10b7-4.mp3"},
+            {"name": "Only Shallow", "artist": "My Bloody Valentine", "preview_url": "https://cdns-preview-d.dzcdn.net/stream/c-d2c6c062c3f8f170ef5fcf423c89be65-4.mp3"},
+            {"name": "Cherry-coloured Funk", "artist": "Cocteau Twins", "preview_url": "https://cdns-preview-8.dzcdn.net/stream/c-850f22f7b8dcbb3ce2c41cce54497a73-6.mp3"},
+        ],
+    },
+    "ambient_drifter": {
+        "top_artists": ["Brian Eno", "Harold Budd", "Stars of the Lid", "Tim Hecker", "William Basinski", "Grouper", "Hammock", "Aphex Twin"],
+        "top_genres": ["ambient", "drone", "modern classical", "field recordings", "tape music"],
+        "taste_vector": {
+            "ambient": 99.0, "drone": 90.0, "modern classical": 80.0, "tape music": 75.0,
+            "field recordings": 70.0, "minimal": 68.0, "ethereal": 65.0, "dreampop": 55.0, "shoegaze": 52.0, "lo-fi": 45.0
+        },
+        "seed_tracks": [
+            {"name": "1/1", "artist": "Brian Eno", "preview_url": "https://cdns-preview-a.dzcdn.net/stream/c-a567635673ecde534c034b791dc089d8-6.mp3"},
+            {"name": "The Plateaux of Mirror", "artist": "Harold Budd", "preview_url": "https://cdns-preview-b.dzcdn.net/stream/c-b715693006eb28114fdbfa45eb4516ff-4.mp3"},
+            {"name": "A Meaningful Moment", "artist": "Stars of the Lid", "preview_url": "https://cdns-preview-f.dzcdn.net/stream/c-f23605a60e0a514a6ba4ba972e259e86-4.mp3"},
+        ],
+    },
+    "miles_ahead": {
+        "top_artists": ["Miles Davis", "John Coltrane", "Herbie Hancock", "Wayne Shorter", "Bill Evans", "Thelonious Monk", "Charles Mingus", "Sun Ra"],
+        "top_genres": ["jazz", "modal jazz", "hard bop", "jazz fusion", "post-bop"],
+        "taste_vector": {
+            "jazz": 100.0, "modal jazz": 92.0, "hard bop": 88.0, "jazz fusion": 82.0,
+            "post-bop": 78.0, "cool jazz": 75.0, "bebop": 70.0, "vinyl": 50.0, "blue note": 48.0, "funk": 40.0
+        },
+        "seed_tracks": [
+            {"name": "So What", "artist": "Miles Davis", "preview_url": "https://cdns-preview-6.dzcdn.net/stream/c-6e27fa6a83a647038e9dc9d3119f9453-6.mp3"},
+            {"name": "Cantaloupe Island", "artist": "Herbie Hancock", "preview_url": "https://cdns-preview-1.dzcdn.net/stream/c-129a2894b62dbce254c49df5ef6022e3-4.mp3"},
+            {"name": "Acknowledgement", "artist": "John Coltrane", "preview_url": "https://cdns-preview-5.dzcdn.net/stream/c-5f80b9f1a26d7f022aa3b0544f8eaef1-4.mp3"},
+        ],
+    },
+    "dub_techno_echo": {
+        "top_artists": ["Basic Channel", "DeepChord", "Rhythm & Sound", "Monolake", "Echospace", "Gas", "Maurizio", "Rod Modell"],
+        "top_genres": ["dub techno", "minimal techno", "ambient techno", "electronic", "deep techno"],
+        "taste_vector": {
+            "dub techno": 100.0, "minimal techno": 90.0, "ambient techno": 88.0, "electronic": 75.0,
+            "techno": 70.0, "deep techno": 68.0, "ambient": 65.0, "drone": 55.0, "berlin": 50.0, "tape delay": 45.0
+        },
+        "seed_tracks": [
+            {"name": "Mango Drive", "artist": "Rhythm & Sound", "preview_url": "https://cdns-preview-3.dzcdn.net/stream/c-3f48a867df3c9cb5b1eb12440938b812-4.mp3"},
+            {"name": "Phylyps Trak", "artist": "Basic Channel", "preview_url": "https://cdns-preview-0.dzcdn.net/stream/c-0e2bb2582845c48b261aa9f2b1b3ae10-4.mp3"},
+            {"name": "Zauberberg 1", "artist": "Gas", "preview_url": "https://cdns-preview-2.dzcdn.net/stream/c-2d3eb0f934ea275d2e26db4f0f6c2f3d-4.mp3"},
+        ],
+    },
+    "crate_digger_99": {
+        "top_artists": ["Tatsuro Yamashita", "Piper", "Minako Yoshida", "Casiopea", "Haruomi Hosono", "Masayoshi Takanaka", "Taeko Onuki", "Miki Matsubara"],
+        "top_genres": ["city pop", "japanese funk", "jazz fusion", "boogie", "aor"],
+        "taste_vector": {
+            "city pop": 98.0, "japanese funk": 92.0, "jazz fusion": 85.0, "boogie": 78.0,
+            "aor": 75.0, "funk": 70.0, "groove": 65.0, "disco": 60.0, "jazz": 55.0, "vinyl": 50.0
+        },
+        "seed_tracks": [
+            {"name": "Summer Breeze", "artist": "Piper", "preview_url": "https://cdns-preview-c.dzcdn.net/stream/c-c82098d5c41cae6b6d2dfd8ec094c9ff-4.mp3"},
+            {"name": "Sparkle", "artist": "Tatsuro Yamashita", "preview_url": "https://cdns-preview-7.dzcdn.net/stream/c-7db8b7baec98cbb1f78df24d352c6f10-4.mp3"},
+            {"name": "Midnight Driver", "artist": "Minako Yoshida", "preview_url": "https://cdns-preview-e.dzcdn.net/stream/c-e58fbe54c5520845a7a72d385150db90-4.mp3"},
+        ],
+    },
+    "post_punk_pete": {
+        "top_artists": ["Joy Division", "The Cure", "Molchat Doma", "New Order", "Bauhaus", "Siouxsie and the Banshees", "The Sound", "Interpol"],
+        "top_genres": ["post-punk", "cold wave", "darkwave", "gothic rock", "new wave"],
+        "taste_vector": {
+            "post-punk": 100.0, "cold wave": 92.0, "darkwave": 86.0, "gothic rock": 80.0,
+            "new wave": 76.0, "shoegaze": 60.0, "synthpop": 58.0, "alternative": 52.0, "bassline": 45.0, "80s": 40.0
+        },
+        "seed_tracks": [
+            {"name": "Disorder", "artist": "Joy Division", "preview_url": "https://cdns-preview-2.dzcdn.net/stream/c-2bb6da4171ec50fa763c3d526703ea3d-4.mp3"},
+            {"name": "A Forest", "artist": "The Cure", "preview_url": "https://cdns-preview-8.dzcdn.net/stream/c-8a2bf6cb86230f06536345638cbe2290-4.mp3"},
+            {"name": "Sudno", "artist": "Molchat Doma", "preview_url": "https://cdns-preview-f.dzcdn.net/stream/c-fc565f42a983b6f8490a1f0578832a26-4.mp3"},
+        ],
+    },
+    "modular_synth": {
+        "top_artists": ["Suzanne Ciani", "Mort Garson", "Caterina Barbieri", "Klaus Schulze", "Tangerine Dream", "Oneohtrix Point Never", "Alessandro Cortini"],
+        "top_genres": ["modular synth", "ambient", "electronic", "generative", "berlin school"],
+        "taste_vector": {
+            "modular synth": 96.0, "electronic": 92.0, "ambient": 88.0, "generative": 82.0,
+            "berlin school": 78.0, "synthesizer": 75.0, "drone": 65.0, "experimental": 60.0, "minimal": 55.0, "eurorack": 50.0
+        },
+        "seed_tracks": [
+            {"name": "Fantasies for Suzanne", "artist": "Suzanne Ciani", "preview_url": "https://cdns-preview-1.dzcdn.net/stream/c-12dbf378a5e01b3eb594cb02a0a22a7f-4.mp3"},
+            {"name": "Plantasia", "artist": "Mort Garson", "preview_url": "https://cdns-preview-6.dzcdn.net/stream/c-6e27fa6a83a647038e9dc9d3119f9453-6.mp3"},
+            {"name": "Fantas", "artist": "Caterina Barbieri", "preview_url": "https://cdns-preview-9.dzcdn.net/stream/c-97fbe2fc596db35fc7641c888d363711-4.mp3"},
+        ],
+    },
+    "audiophile_dan": {
+        "top_artists": ["Steely Dan", "Pink Floyd", "Dire Straits", "Donald Fagen", "Fleetwood Mac", "Supertramp", "Roxy Music", "The Alan Parsons Project"],
+        "top_genres": ["audiophile", "classic rock", "progressive rock", "yacht rock", "art rock"],
+        "taste_vector": {
+            "audiophile": 98.0, "classic rock": 90.0, "progressive rock": 85.0, "yacht rock": 80.0,
+            "art rock": 75.0, "high fidelity": 70.0, "mastering": 65.0, "jazz fusion": 55.0, "vinyl": 52.0, "70s": 50.0
+        },
+        "seed_tracks": [
+            {"name": "Aja", "artist": "Steely Dan", "preview_url": "https://cdns-preview-b.dzcdn.net/stream/c-b4dbb6ca689ca5ce0e0ea6cbce36bce5-4.mp3"},
+            {"name": "Time", "artist": "Pink Floyd", "preview_url": "https://cdns-preview-4.dzcdn.net/stream/c-429d3fbc173b228fbbcc054817a544d6-4.mp3"},
+            {"name": "Telegraph Road", "artist": "Dire Straits", "preview_url": "https://cdns-preview-9.dzcdn.net/stream/c-914eaae902183e8ba248d1c6861d8ef3-4.mp3"},
+        ],
+    },
+    "amanx98": {
+        "top_artists": ["Slowdive", "Brian Eno", "Tatsuro Yamashita", "Basic Channel", "Miles Davis", "My Bloody Valentine", "Joy Division"],
+        "top_genres": ["shoegaze", "ambient", "city pop", "dub techno", "jazz"],
+        "taste_vector": {
+            "shoegaze": 92.0, "ambient": 88.0, "city pop": 80.0, "dub techno": 78.0,
+            "jazz": 72.0, "dreampop": 70.0, "vinyl": 65.0, "post-punk": 60.0, "electronic": 55.0, "crate digging": 50.0
+        },
+        "seed_tracks": [
+            {"name": "When the Sun Hits", "artist": "Slowdive", "preview_url": "https://cdns-preview-d.dzcdn.net/stream/c-d9c9b14b13a7be177b960965bc2f10b7-4.mp3"},
+            {"name": "1/1", "artist": "Brian Eno", "preview_url": "https://cdns-preview-a.dzcdn.net/stream/c-a567635673ecde534c034b791dc089d8-6.mp3"},
+            {"name": "Sparkle", "artist": "Tatsuro Yamashita", "preview_url": "https://cdns-preview-7.dzcdn.net/stream/c-7db8b7baec98cbb1f78df24d352c6f10-4.mp3"},
+        ],
+    },
+}
+
+def _backfill_taste_profiles(session: Session):
+    for u_name, t_data in MOCK_TASTE_PROFILES.items():
+        u = session.exec(select(User).where(User.username == u_name)).first()
+        if not u:
+            continue
+        existing_lfm = session.exec(select(LastfmProfile).where(LastfmProfile.user_id == u.id)).first()
+        if not existing_lfm:
+            session.add(LastfmProfile(
+                user_id=u.id,
+                lastfm_username=u_name,
+                session_key=f"mock_session_key_{u_name}",
+            ))
+        existing_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == u.id)).first()
+        if not existing_tp:
+            session.add(TasteProfile(
+                user_id=u.id,
+                taste_vector=json.dumps(t_data["taste_vector"]),
+                top_genres=json.dumps(t_data["top_genres"]),
+                top_artists=json.dumps(t_data["top_artists"]),
+                seed_tracks=json.dumps(t_data.get("seed_tracks", [])),
+                cached_recommendations=json.dumps(t_data.get("seed_tracks", [])),
+                updated_at=datetime.utcnow(),
+            ))
+        elif not existing_tp.taste_vector or existing_tp.taste_vector == "{}":
+            existing_tp.taste_vector = json.dumps(t_data["taste_vector"])
+            existing_tp.top_genres = json.dumps(t_data["top_genres"])
+            existing_tp.top_artists = json.dumps(t_data["top_artists"])
+            existing_tp.seed_tracks = json.dumps(t_data.get("seed_tracks", []))
+            session.add(existing_tp)
+    session.commit()
+
 def seed_database(session: Session, force: bool = False):
     existing_users = session.exec(select(User)).all()
     if existing_users and not force:
-        print(f"[Seed] Database already has {len(existing_users)} users. Skipping automatic seed.")
+        _backfill_taste_profiles(session)
+        print(f"[Seed] Database already has {len(existing_users)} users. Taste profiles verified and backfilled.")
         return
 
     print("[Seed] Seeding mock tastemaker users, tags, threads, comments, follows, and friendships...")
@@ -365,6 +520,38 @@ def seed_database(session: Session, force: bool = False):
                 session.add(fr)
 
     session.commit()
+
+    # 6. Seed realistic Taste Profiles and LastfmProfiles for tastemaker personas
+    for u_name, t_data in MOCK_TASTE_PROFILES.items():
+        u = user_map.get(u_name)
+        if not u:
+            continue
+        existing_lfm = session.exec(select(LastfmProfile).where(LastfmProfile.user_id == u.id)).first()
+        if not existing_lfm:
+            session.add(LastfmProfile(
+                user_id=u.id,
+                lastfm_username=u_name,
+                session_key=f"mock_session_key_{u_name}",
+            ))
+        existing_tp = session.exec(select(TasteProfile).where(TasteProfile.user_id == u.id)).first()
+        if not existing_tp:
+            session.add(TasteProfile(
+                user_id=u.id,
+                taste_vector=json.dumps(t_data["taste_vector"]),
+                top_genres=json.dumps(t_data["top_genres"]),
+                top_artists=json.dumps(t_data["top_artists"]),
+                seed_tracks=json.dumps(t_data.get("seed_tracks", [])),
+                cached_recommendations=json.dumps(t_data.get("seed_tracks", [])),
+                updated_at=datetime.utcnow(),
+            ))
+        else:
+            existing_tp.taste_vector = json.dumps(t_data["taste_vector"])
+            existing_tp.top_genres = json.dumps(t_data["top_genres"])
+            existing_tp.top_artists = json.dumps(t_data["top_artists"])
+            existing_tp.seed_tracks = json.dumps(t_data.get("seed_tracks", []))
+            session.add(existing_tp)
+    session.commit()
+
     print("[Seed] Seeding completed successfully!")
 
 if __name__ == "__main__":
