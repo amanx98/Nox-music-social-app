@@ -1,58 +1,29 @@
 import { useState, useEffect } from "react";
-import { Radio, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { getTags } from "../../api/client";
+import SectionHeader from "../ui/SectionHeader";
 
 const EDITORIAL_GENRES = [
-  {
-    name: "ambient",
-    title: "Ambient & Drone",
-    artwork: "/assets/editorial/ambient.svg",
-    signal: "1.4k listening",
-    members: 1420,
-  },
-  {
-    name: "industrial",
-    title: "Industrial Synth",
-    artwork: "/assets/editorial/industrial.svg",
-    signal: "890 crates",
-    members: 890,
-  },
-  {
-    name: "acid-house",
-    title: "Acid House & 303",
-    artwork: "/assets/editorial/acid-house.svg",
-    signal: "640 live",
-    members: 640,
-  },
-  {
-    name: "lofi-tape",
-    title: "Lo-Fi Tape & Dub",
-    artwork: "/assets/editorial/lofi-tape.svg",
-    signal: "510 cassettes",
-    members: 510,
-  },
+  { name: "ambient", title: "Ambient & Drone", artwork: "/assets/editorial/ambient.svg", signal: "1.4k" },
+  { name: "industrial", title: "Industrial Synth", artwork: "/assets/editorial/industrial.svg", signal: "890" },
+  { name: "acid-house", title: "Acid House & 303", artwork: "/assets/editorial/acid-house.svg", signal: "640" },
+  { name: "lofi-tape", title: "Lo-Fi Tape & Dub", artwork: "/assets/editorial/lofi-tape.svg", signal: "510" },
 ];
 
 export default function DiscoveryRail({ onSelectTag, selectedTag }) {
   const [dbTags, setDbTags] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
     getTags()
       .then((data) => {
-        if (isMounted) {
-          setDbTags(data || []);
-          setLoading(false);
-        }
+        if (isMounted) setDbTags(data || []);
       })
-      .catch((err) => {
-        if (isMounted) {
-          setError(err.message || "Failed to load tags");
-          setLoading(false);
-        }
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
     return () => {
       isMounted = false;
@@ -60,10 +31,7 @@ export default function DiscoveryRail({ onSelectTag, selectedTag }) {
   }, []);
 
   function handleTagClick(genre) {
-    // Find matching tag from database or construct tag object
-    const matched = dbTags.find(
-      (t) => t.name.toLowerCase() === genre.name.toLowerCase()
-    );
+    const matched = dbTags.find((t) => t.name.toLowerCase() === genre.name.toLowerCase());
     if (matched) {
       onSelectTag?.(matched);
     } else {
@@ -72,90 +40,53 @@ export default function DiscoveryRail({ onSelectTag, selectedTag }) {
   }
 
   return (
-    <aside
-      aria-label="Discovery Rail"
-      className="rounded-md border border-border bg-surface-raised p-4 space-y-3.5 shadow-1 text-left"
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between pb-2 border-b border-border">
-        <div>
-          <div className="font-mono text-[9px] uppercase tracking-widest text-accent font-bold">
-            SCENE RADAR
-          </div>
-          <h3 className="font-heading font-extrabold text-sm uppercase tracking-tight text-text m-0">
-            Discover
-          </h3>
-        </div>
-        <Radio className="w-4 h-4 text-text-dim" />
-      </div>
+    <aside aria-label="Communities" className="space-y-3 text-left">
+      <SectionHeader size="sm" title="Communities" className="pb-2 border-b border-border" />
 
-      {/* Loading State */}
       {loading && (
-        <div className="py-6 flex flex-col items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-accent" />
-          <span className="font-mono text-2xs text-text-dim">Scanning frequencies...</span>
+        <div className="py-4 flex items-center justify-center">
+          <Loader2 className="w-4 h-4 animate-spin text-text-dim" />
         </div>
       )}
 
-      {/* Error State */}
-      {error && !loading && (
-        <div className="p-2.5 rounded bg-danger-muted/30 border border-danger/40 text-2xs text-rose-200">
-          Frequency scan limited: using local editorial index.
-        </div>
-      )}
-
-      {/* Four Active Editorial Genres / Communities */}
-      <div className="space-y-2">
+      <div className="space-y-1">
         {EDITORIAL_GENRES.map((genre) => {
-          const isSelected =
-            selectedTag?.name?.toLowerCase() === genre.name.toLowerCase();
-
+          const isSelected = selectedTag?.name?.toLowerCase() === genre.name.toLowerCase();
           return (
-            <div
+            <button
               key={genre.name}
+              type="button"
               onClick={() => handleTagClick(genre)}
-              className={`p-2 rounded-md border transition-all cursor-pointer flex items-center gap-3 group ${
+              className={`w-full p-2 rounded-lg border transition-colors cursor-pointer flex items-center gap-3 text-left group ${
                 isSelected
-                  ? "bg-surface border-accent ring-1 ring-accent"
-                  : "bg-surface-sunken border-border hover:border-border-strong hover:bg-surface"
+                  ? "bg-surface-raised border-border-strong"
+                  : "bg-transparent border-transparent hover:bg-surface-raised"
               }`}
             >
-              {/* Square Artwork Thumbnail */}
-              <div className="w-12 h-12 rounded overflow-hidden border border-border shrink-0 bg-surface">
-                <img
-                  src={genre.artwork}
-                  alt={genre.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              </div>
-
-              {/* Information */}
+              <img
+                src={genre.artwork}
+                alt=""
+                className="w-10 h-10 rounded-md object-cover border border-border shrink-0 bg-surface-sunken"
+              />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="font-heading font-bold text-xs text-text group-hover:text-accent transition-colors truncate m-0">
-                    {genre.title}
-                  </h4>
-                  <ArrowRight className="w-3 h-3 text-text-dim group-hover:text-accent group-hover:translate-x-0.5 transition-all shrink-0" />
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[10px] text-text-dim mt-0.5">
-                  <span className="text-accent font-semibold">#{genre.name}</span>
-                  <span>&middot;</span>
-                  <span>{genre.signal}</span>
+                <div className="text-sm font-medium text-text truncate">{genre.title}</div>
+                <div className="text-xs text-text-dim tabular-nums">
+                  #{genre.name} · {genre.signal}
                 </div>
               </div>
-            </div>
+              <ArrowRight className="w-3.5 h-3.5 text-text-dim group-hover:text-text transition-colors shrink-0" />
+            </button>
           );
         })}
       </div>
 
-      {/* Clear Active Filter Trigger */}
       {selectedTag && (
         <button
           type="button"
           onClick={() => onSelectTag?.(null)}
-          className="w-full py-1.5 px-2 rounded font-mono text-[10px] text-text-dim hover:text-text border border-dashed border-border hover:border-text-dim text-center transition-colors cursor-pointer"
+          className="w-full py-1.5 px-2 rounded-md text-xs text-text-dim hover:text-text hover:bg-surface-raised text-center transition-colors cursor-pointer"
         >
-          Viewing #{selectedTag.name} &middot; Click to show all
+          Clear #{selectedTag.name} filter
         </button>
       )}
     </aside>
